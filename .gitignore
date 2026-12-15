@@ -1,0 +1,8 @@
+.venv/
+.validation/
+__pycache__/
+.pytest_cache/
+*.pyc
+.env
+.env.*
+!.env.example

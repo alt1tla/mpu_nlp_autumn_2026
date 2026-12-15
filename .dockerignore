@@ -1,0 +1,8 @@
+*
+!Dockerfile
+!lesson-02/
+lesson-02/*
+!lesson-02/solution/
+lesson-02/solution/*
+!lesson-02/solution/app.py
+!lesson-02/solution/requirements.txt

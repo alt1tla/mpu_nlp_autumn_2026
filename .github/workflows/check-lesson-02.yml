@@ -1,0 +1,85 @@
+name: Check LLM proxy
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      live:
+        description: Send one real question to Groq with the GROQ_API_KEY secret
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r lesson-02/solution/requirements-dev.txt
+      - run: python -m pytest -q
+        working-directory: lesson-02/solution
+      - run: docker build -t llm-ask:ci .
+      - name: Check container against a mock OpenAI server
+        shell: bash
+        run: |
+          python lesson-02/solution/tests/mock_provider.py > /tmp/mock-provider.log 2>&1 &
+          docker run -d --name llm-ask-ci -p 5555:5555 \
+            --add-host host.docker.internal:host-gateway \
+            -e API_KEY=ci-test-key \
+            -e BASE_URL=http://host.docker.internal:8001/v1 \
+            -e MODEL=ci-test-model llm-ask:ci
+          for i in {1..30}; do
+            if curl -fsS http://localhost:5555/health; then break; fi
+            sleep 1
+          done
+          curl -fsS http://localhost:5555/health
+          curl -fsS http://localhost:5555/ask \
+            -H 'Content-Type: application/json' \
+            -d '{"query":"test question"}' > /tmp/answer.json
+          python -c 'import json; assert json.load(open("/tmp/answer.json")) == {"answer": "Mock provider response"}'
+      - name: Container logs
+        if: failure()
+        run: docker logs llm-ask-ci || true
+      - name: Cleanup
+        if: always()
+        run: docker rm -f llm-ask-ci || true
+  live:
+    if: github.event_name == 'workflow_dispatch' && inputs.live
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      API_KEY: ${{ secrets.GROQ_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check secret
+        shell: bash
+        run: |
+          if [ -z "$API_KEY" ]; then
+            echo 'Add repository Actions secret GROQ_API_KEY before running live.'
+            exit 1
+          fi
+      - run: docker build -t llm-ask:live .
+      - name: Send one real question through the container
+        shell: bash
+        run: |
+          docker run -d --name llm-ask-live -p 5555:5555 \
+            -e API_KEY \
+            -e BASE_URL=https://api.groq.com/openai/v1 \
+            -e MODEL=openai/gpt-oss-20b llm-ask:live
+          for i in {1..30}; do
+            if curl -fsS http://localhost:5555/health; then break; fi
+            sleep 1
+          done
+          curl -fsS http://localhost:5555/ask \
+            -H 'Content-Type: application/json' \
+            -d '{"query":"Почему трава зелёная? Ответь кратко по-русски."}' \
+            > /tmp/live-answer.json
+          python -c 'import json; a=json.load(open("/tmp/live-answer.json")); assert set(a)=={"answer"} and isinstance(a["answer"],str) and a["answer"].strip(); print(json.dumps(a,ensure_ascii=False))'
+      - name: Cleanup
+        if: always()
+        run: docker rm -f llm-ask-live || true

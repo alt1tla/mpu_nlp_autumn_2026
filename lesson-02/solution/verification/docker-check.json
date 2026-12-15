@@ -1,0 +1,11 @@
+{
+  "check": "Docker integration with a mock OpenAI-compatible provider",
+  "result": "PASS",
+  "endpoint": "POST /ask",
+  "port": 5555,
+  "response": {
+    "answer": "Mock provider response"
+  },
+  "container_uid": "10001",
+  "real_llm_request": false
+}

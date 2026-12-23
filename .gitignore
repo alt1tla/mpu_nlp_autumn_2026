@@ -1,0 +1,6 @@
+.venv/
+.env
+.validation/
+__pycache__/
+*.pyc
+*.zip
